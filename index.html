@@ -243,6 +243,7 @@
   .week-prog{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:20px;background:var(--card-2);color:var(--ink-2);border:1px solid var(--line);white-space:nowrap;}
   .week-prog.full{background:var(--ok-bg);color:var(--ok);border-color:transparent;}
   .week-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);white-space:nowrap;}
+  .weekgrp.min .week-toggle{border:1px solid var(--line-2);border-radius:20px;padding:5px 11px;color:var(--orange);background:var(--card-2);}
   .week-toggle i{font-style:normal;font-size:13px;line-height:1;transition:transform .2s;}
   .weekgrp.min.aberta .week-toggle i{transform:rotate(180deg);}
   .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;}
@@ -306,9 +307,10 @@
 
   @media (max-width:640px){
     .roster{grid-template-columns:1fr;}
-    /* Na tela estreita o rotulo do toggle quebraria a linha: fica so a seta. */
-    .weekgrp.min .week-toggle span{display:none;}
-    .weekgrp.min .week-toggle{gap:0;}
+    /* Na tela estreita o rotulo "ver treinos" continua visivel (so a seta
+       nao deixava claro que a semana abria); a pilula pode ir para a linha
+       de baixo. */
+    .weekgrp.min .week-head{flex-wrap:wrap;}
     .hero{gap:13px;padding:14px;}
     .hero-anel,.anel{width:86px;height:86px;}
     .anel-txt b{font-size:28px;}
@@ -1177,6 +1179,7 @@ window.BIBLIOTECA_TREINOS=[{"id":"adaptacao-0","cat":"adaptacao","nome":"Caminha
       roster.currentId=id;
       var loaded=await loadKey(studentKey(id));
       state=loaded?normalizeState(loaded):emptyStudentState('Aluna');
+      semanasAbertas={}; // o que estava aberto em uma aluna nao vale para a outra
       await saveKey(ROSTER_KEY,roster);
       rebuildAlunaOptions(); resetForm(); render();
     } finally { trocandoAluna=false; }
@@ -1651,6 +1654,8 @@ window.BIBLIOTECA_TREINOS=[{"id":"adaptacao-0","cat":"adaptacao","nome":"Caminha
     Object.keys(mesoGroups).forEach(function(mc){ mesoPeak[mc]=calcPeak(m,mesoGroups[mc]); });
 
     var prevTotal=null, semAtual=semanaAtual();
+    // Treinador: a semana em foco (★ destaque, data ou progresso) nasce aberta.
+    var focoTreinador = isAluno ? null : semanaFoco();
     var proximoId=null;
     if(isAluno){
       var foco=semanaFoco(), pend=(foco!==null?(m[foco]||[]):[]).filter(function(w){return !w.executed;});
@@ -1712,11 +1717,13 @@ window.BIBLIOTECA_TREINOS=[{"id":"adaptacao-0","cat":"adaptacao","nome":"Caminha
 
       var ehAtual = (wk===semAtual);
       var secao = isAluno ? (secaoDe[wk]||'foco') : null;
-      // Aluno: so a semana fora do foco minimiza. Treinador: todas minimizam
-      // por padrao agora -- antes vinha tudo expandido e era rolar o plano
-      // inteiro pra achar uma semana. Os dois abrem clicando na linha.
+      // Aluno: so a semana fora do foco minimiza. Treinador: todas ficam em
+      // uma linha (para nao rolar o plano inteiro), mas a semana em foco ja
+      // nasce aberta -- fechada, parecia que os treinos tinham sumido.
+      // Os dois abrem e fecham clicando na linha.
       var minimizada = isAluno ? secao!=='foco' : true;
-      var aberta = minimizada && !!semanasAbertas[wk];
+      var aberta = minimizada && (isAluno ? !!semanasAbertas[wk]
+        : (wk in semanasAbertas ? semanasAbertas[wk] : wk===focoTreinador));
       if(minimizada){
         var feitosW=list.filter(function(w){return w.executed;}).length;
         var tudoFeito=feitosW===list.length;
@@ -1940,7 +1947,7 @@ window.BIBLIOTECA_TREINOS=[{"id":"adaptacao-0","cat":"adaptacao","nome":"Caminha
   // re-render (marcar treino redesenha a lista) nao fechar o que ele abriu.
   function toggleSemana(head){
     var grp=head.parentNode, wk=parseInt(grp.getAttribute('data-week'),10);
-    var aberta=!semanasAbertas[wk];
+    var aberta=!grp.classList.contains('aberta');
     semanasAbertas[wk]=aberta;
     grp.classList.toggle('aberta',aberta);
     head.setAttribute('aria-expanded',aberta?'true':'false');
