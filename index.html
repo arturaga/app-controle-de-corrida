@@ -86,17 +86,19 @@
   .week-destaque.on:hover{color:var(--bg);}
   #loginGate{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;
     background:linear-gradient(rgba(9,9,9,.72),rgba(9,9,9,.88)), url('bg-login.jpg') center/cover no-repeat, var(--bg);}
-  #loginForm{background:rgba(17,17,17,.86);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);border-color:var(--line-2);}
+  #loginForm,#senhaForm{background:rgba(17,17,17,.86);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);border-color:var(--line-2);}
   #loginGate[hidden]{display:none;}
   body.locked .wrap{display:none;}
-  #loginForm{width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;padding:22px;}
-  #loginForm h2{font-size:26px;}
-  #loginForm .hint{margin-bottom:4px;}
-  #loginForm label{display:flex;flex-direction:column;gap:5px;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600;}
-  #loginForm input{border:1px solid var(--line-2);background:var(--card-2);border-radius:var(--r-sm);padding:9px 11px;font-family:var(--sans);font-size:15px;color:var(--ink);}
-  #loginForm input:focus{outline:none;border-color:var(--orange);box-shadow:0 0 0 3px var(--orange-glow);}
+  #loginForm,#senhaForm{width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;padding:22px;}
+  #loginForm h2,#senhaForm h2{font-size:26px;}
+  #loginForm .hint,#senhaForm .hint{margin-bottom:4px;}
+  #loginForm label,#senhaForm label{display:flex;flex-direction:column;gap:5px;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600;}
+  #loginForm input,#senhaForm input{border:1px solid var(--line-2);background:var(--card-2);border-radius:var(--r-sm);padding:9px 11px;font-family:var(--sans);font-size:15px;color:var(--ink);}
+  #loginForm input:focus,#senhaForm input:focus{outline:none;border-color:var(--orange);box-shadow:0 0 0 3px var(--orange-glow);}
   .login-err{font-size:13px;color:var(--danger);font-weight:600;}
   .login-err[hidden]{display:none;}
+  #senhaForm[hidden],#loginForm[hidden]{display:none;}
+  .login-link{background:none;border:none;color:var(--orange);font-size:13px;font-weight:600;padding:0;text-align:left;text-decoration:underline;}
   body.aluno .aluna, body.aluno #roster, body.aluno #chartCard,
   body.aluno .form-card, body.aluno .foot-actions, body.aluno #notif{display:none;}
   body.aluno .kpis{grid-template-columns:repeat(2,1fr);}
@@ -414,6 +416,15 @@
     <label for="loginPass">Senha<input id="loginPass" type="password" autocomplete="current-password" required></label>
     <div id="loginErr" class="login-err" hidden>E-mail ou senha incorretos.</div>
     <button id="loginBtn" class="btn btn-primary" type="submit">Entrar</button>
+  </form>
+  <form id="senhaForm" class="card" hidden>
+    <h2>Nova senha</h2>
+    <div class="hint">Defina a senha do painel do treinador</div>
+    <label for="senhaNova">Nova senha<input id="senhaNova" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label for="senhaConf">Repita a senha<input id="senhaConf" type="password" autocomplete="new-password" minlength="8" required></label>
+    <div id="senhaErr" class="login-err" hidden></div>
+    <button id="senhaBtn" class="btn btn-primary" type="submit">Salvar e entrar</button>
+    <button id="senhaVoltar" class="login-link" type="button" hidden>Voltar ao login</button>
   </form>
 </div>
 
@@ -2560,8 +2571,65 @@ window.BIBLIOTECA_TREINOS=[{"id":"adaptacao-0","cat":"adaptacao","nome":"Caminha
     saveSession(null); location.reload();
   });
 
+  /* ---------------- Recuperacao de senha ----------------
+     O e-mail "redefinir senha" do Supabase volta para o app com
+     #access_token=...&type=recovery. Le os tokens, tira o hash da URL (para
+     o token nao ficar no historico nem em print) e pede a senha nova. */
+  function leRecuperacao(){
+    var h=(location.hash||'').replace(/^#/,''); if(!h) return null;
+    var q=new URLSearchParams(h);
+    if(q.get('type')!=='recovery' || !q.get('access_token')) return null;
+    try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+    return {access_token:q.get('access_token'), refresh_token:q.get('refresh_token')||''};
+  }
+  function mostraNovaSenha(rec){
+    document.body.classList.add('locked');
+    document.getElementById('loginGate').hidden=false;
+    document.getElementById('loginForm').hidden=true;
+    var f=document.getElementById('senhaForm'); f.hidden=false;
+    document.getElementById('senhaNova').focus();
+    f.addEventListener('submit',async function(ev){
+      ev.preventDefault();
+      var a=document.getElementById('senhaNova').value, b=document.getElementById('senhaConf').value;
+      var err=document.getElementById('senhaErr'), btn=document.getElementById('senhaBtn');
+      function erro(t,voltar){ err.textContent=t; err.hidden=false; document.getElementById('senhaVoltar').hidden=!voltar; }
+      err.hidden=true;
+      if(a.length<8) return erro('A senha precisa ter pelo menos 8 caracteres.');
+      if(a!==b) return erro('As duas senhas não são iguais.');
+      btn.disabled=true; btn.textContent='Salvando…';
+      try{
+        var res=await fetch(SUPABASE_URL+'/auth/v1/user',{
+          method:'PUT',
+          headers:{apikey:SUPABASE_ANON_KEY, Authorization:'Bearer '+rec.access_token, 'Content-Type':'application/json'},
+          body:JSON.stringify({password:a})
+        });
+        if(!res.ok){
+          btn.disabled=false; btn.textContent='Salvar e entrar';
+          if(res.status===401||res.status===403) return erro('Este link expirou ou já foi usado. Peça um novo e-mail de redefinição.',true);
+          var d=null; try{ d=await res.json(); }catch(e){}
+          return erro((d&&(d.msg||d.message||d.error_description))||'Não consegui salvar a senha. Tente de novo.');
+        }
+      }catch(e){
+        btn.disabled=false; btn.textContent='Salvar e entrar';
+        return erro('Sem conexão. Verifique a internet e tente de novo.');
+      }
+      document.getElementById('senhaNova').value=''; document.getElementById('senhaConf').value='';
+      saveSession({access_token:rec.access_token, refresh_token:rec.refresh_token});
+      f.hidden=true; document.getElementById('loginGate').hidden=true;
+      document.body.classList.remove('locked');
+      await bootTreinador();
+    });
+    document.getElementById('senhaVoltar').addEventListener('click',function(){
+      document.getElementById('senhaForm').hidden=true;
+      document.getElementById('loginForm').hidden=false;
+      document.getElementById('loginEmail').focus();
+    });
+  }
+
   (async function init(){
     if(isAluno){ await initAluno(); return; }
+    var rec=leRecuperacao();
+    if(rec){ mostraNovaSenha(rec); return; }
     loadSession();
     if(!session){
       document.body.classList.add('locked');
